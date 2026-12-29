@@ -1,0 +1,216 @@
+using DailyReflectionTray;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Playwright;
+using NAudio.Wave;
+using System.Net;
+using System.Text.Json;
+
+internal static class Tests
+{
+    private static readonly string Root = AppContext.BaseDirectory;
+    static void Assert(bool value, string label)
+    {
+        if (!value) throw new Exception(label);
+    }
+
+    [STAThread]
+    static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            await Run(args);
+            return 0;
+        }
+        catch (System.Security.Cryptography.CryptographicException)
+        {
+            Console.Error.WriteLine("FAIL DPAPI: Windows 사용자 프로필에서 암호화할 수 없습니다. 로그인한 사용자 환경에서 다시 검사하세요.");
+            return 1;
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"FAIL {ex.GetType().Name}: {ex.Message}");
+            return 1;
+        }
+    }
+
+    static async Task Run(string[] args)
+    {
+        if (args.Contains("browser")) { await Browser(); return; }
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        Application.EnableVisualStyles();
+        const string command = "\"C:\\교실 앱\\DailyReflectionTray.exe\"";
+        Assert(Storage.DesiredCommand(false, null, command) == command, "first launch starts with Windows");
+        Assert(Storage.DesiredCommand(true, null, command) == null, "explicit disable persists");
+        Assert(Storage.DesiredCommand(true, "old-path", command) == command, "portable app moved");
+        var monday = new DateTime(2026, 12, 21);
+        Console.WriteLine("PASS startup default, opt-out, moving EXE");
+        string last = "";
+        int runs = 0;
+        for (int i = 0; i < 7 * 86400; i++)
+        {
+            var now = monday.AddSeconds(i);
+            bool expected = now.DayOfWeek is not (DayOfWeek.Saturday or DayOfWeek.Sunday) &&
+                now.Minute == 30 && now.Second == 0 && (now.Hour == 12 || now.Hour == (i < 86400 ? 16 : 17));
+            var due = Schedule.Due(now, last);
+            Assert(expected == due.HasValue, now.ToString());
+            if (due is not Session s) continue;
+            Assert(s.Period == (now.Hour == 12 ? "오전 회고" : "오후 회고"), "period");
+            last = s.Key;
+            Assert(Schedule.Due(now, last) is null && Schedule.Due(now.AddMinutes(4), last) is null, "duplicate");
+            Assert(Schedule.Due(now.AddMinutes(7), "") is Session late && !late.OnTime(now.AddMinutes(7)) &&
+                late.End == now.AddMinutes(20), "late");
+            Assert(Schedule.Due(now.AddMinutes(20), "") is null, "past");
+            runs++;
+        }
+        Assert(runs == 10 && Schedule.Next(monday.AddDays(5)).Start == monday.AddDays(7).AddHours(12.5), "week");
+        Console.WriteLine("PASS schedule: 604800 seconds, 10 starts, no end or pre-end notices, resume/restart");
+        var lib = new Library(Path.Combine(Root, "assets", "audio"));
+        Assert(lib.Male.Length == 10 && lib.Female.Length == 10 && lib.Rare.Length == 13, "library size");
+        foreach (var clip in lib.Preview())
+        {
+            using var file = new AudioFileReader(clip.Path);
+            var buffer = new float[8192];
+            long samples = 0;
+            int length;
+            while ((length = file.Read(buffer, 0, buffer.Length)) > 0) samples += length;
+            Assert(samples > 0, "decode " + clip.Path);
+        }
+        // Exhaust a common denominator of 4 x 2 x 130 independent inputs.
+        Dictionary<DailyReflectionTray.Clip, int> counts = [];
+        for (int r = 0; r < 4; r++)
+        for (int sex = 0; sex < 2; sex++)
+        for (int n = 0; n < 130; n++)
+        {
+            int stage = 0;
+            var sequence = lib.Start(bound =>
+            {
+                if (stage++ == 0)
+                {
+                    Assert(bound == 4, "rare draw must have four equal outcomes");
+                    return r;
+                }
+                return bound == 2 ? sex : n % bound;
+            });
+            Assert(sequence.Length == 2 && sequence[0] == lib.Chime, "order");
+            counts[sequence[1]] = counts.GetValueOrDefault(sequence[1]) + 1;
+        }
+        Assert(lib.Male.Concat(lib.Female).All(clip => counts[clip] == 39) &&
+            lib.Rare.All(clip => counts[clip] == 20), "probabilities");
+        Console.WriteLine("PASS 34 MP3 decodes, chime first, 390 male / 390 female / 260 rare, equal within groups");
+
+        var dir = Directory.CreateTempSubdirectory("DailyReflectionTest");
+        var storage = new Storage(dir.FullName);
+        var fake = new Account("test-only", Guid.NewGuid().ToString());
+        storage.Save(fake);
+        Assert(storage.Read()?.Password == fake.Password && !File.ReadAllText(Path.Combine(dir.FullName, "account.dat")).Contains(fake.Password), "DPAPI");
+        storage.Save(new("replacement", "fake"));
+        Assert(storage.Read()?.Id == "replacement", "replace");
+        storage.Delete();
+        Assert(storage.Read() == null, "delete");
+        var session = new Session(monday.AddHours(12.5));
+        storage.Mark(session);
+        Assert(new Storage(dir.FullName).Last == session.Key, "persist");
+        File.Delete(Path.Combine(dir.FullName, "last-start.txt"));
+        dir.Delete();
+        Console.WriteLine("PASS DPAPI save, read, replace, delete and schedule persistence");
+        var primary = new Rectangle(0,0,1920,1040);
+        var left = new Rectangle(-1920,-100,1920,1080);
+        Assert(Displays.Target(primary, []) == primary && Displays.Target(primary,[left]) == left, "target");
+        Assert(Displays.Notice(primary) == new Rectangle(192, 146, 1536, 748), "size");
+        using var player = new Player();
+        using var notice = new Notice(session,session.Start);
+        using var preview = new PreviewDialog(lib,player);
+        using var account = new AccountDialog(storage, () => {});
+        foreach (var window in new Form[]{notice,preview,account})
+        {
+            window.Opacity = 0;
+            window.Show();
+            if (window == notice)
+            {
+                Assert(window.Bounds == Displays.Notice(Displays.Primary), "actual primary monitor");
+                window.Bounds = new Rectangle(20,20,960,540);
+            }
+            using var bmp = new Bitmap(window.Width, window.Height);
+            window.DrawToBitmap(bmp, new Rectangle(Point.Empty, window.Size));
+            window.Close();
+            bmp.Save(Path.Combine(Root, window.GetType().Name + ".png"));
+        }
+        Console.WriteLine("PASS primary display " + Displays.Primary + ", 3 dialog renders");
+    }
+
+    static async Task Browser()
+    {
+        Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
+        var builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.ConfigureKestrel(o => o.Listen(IPAddress.Loopback, 0));
+        await using var app = builder.Build();
+        string origin = "", scenario = "ok";
+        var ok = File.ReadAllText(Path.Combine(Root,"api","login-ok.json"));
+        var change = File.ReadAllText(Path.Combine(Root,"api","password-required.json"));
+        var fail = File.ReadAllText(Path.Combine(Root,"api","login-failed.json"));
+        int posts = 0;
+        string Identity() => scenario switch
+        {
+            "change" => change,
+            "student" => ok.Replace("INSTRUCTOR","STUDENT"),
+            "unassigned" => ok.Replace("\"800001\"", "null"),
+            _ => ok
+        };
+        app.MapPost("/api/auth/login", async (HttpContext c) =>
+        {
+            posts++;
+            using var doc = await JsonDocument.ParseAsync(c.Request.Body);
+            var json = doc.RootElement;
+            if (c.Request.Headers.Origin != origin || json.GetProperty("rememberMe").ValueKind != JsonValueKind.False ||
+                json.GetProperty("password").GetString() != " fake " || json.GetProperty("loginId").GetString() != "demo")
+                return Results.StatusCode(422);
+            if (scenario == "redirect") return Results.Redirect("/blocked", preserveMethod:true);
+            if (scenario == "failed") return Results.Text(fail, "application/json",statusCode:401);
+            if (scenario == "inactive") return Results.Text(fail.Replace("LOGIN_FAILED","ACCOUNT_INACTIVE"), "application/json",statusCode:401);
+            if (scenario == "limited") return Results.StatusCode(429);
+            c.Response.Cookies.Append("demo-session", "ok", new CookieOptions { HttpOnly=true, Path="/api" });
+            return Results.Text(Identity(), "application/json");
+        });
+        app.MapGet("/api/auth/me", (HttpContext c) => c.Request.Cookies["demo-session"] == "ok" ?
+            Results.Text(scenario == "mismatch" ? ok.Replace("900001","900002") : Identity(), "application/json") : Results.Unauthorized());
+        app.MapGet("/", () => Results.Content("<script>fetch('/api/auth/me').then(r=>r.json()).then(j=>location.replace(j.data.account.mustChangePassword?'/password':'/status'))</script>", "text/html"));
+        app.MapGet("/status", () => "Mock instructor");
+        app.MapGet("/password", () => "Mock password");
+        await app.StartAsync();
+        origin = app.Urls.Single();
+        using var pw = await Playwright.CreateAsync();
+        await using var browser = await pw.Chromium.LaunchAsync(new() { Channel="chrome", Headless=false, ChromiumSandbox=true });
+        Console.WriteLine($"Chrome {browser.Version}, screens {Screen.AllScreens.Length}");
+        await using var context = await browser.NewContextAsync(new(){ ViewportSize = ViewportSize.NoViewport });
+        var page = await context.NewPageAsync();
+        await Placement.Move(browser, Displays.Chrome);
+        Console.WriteLine("PASS placement on " + Displays.Chrome);
+        var demo = new Account("demo"," fake ");
+        Assert(!await Site.Authenticate(context,demo,origin), "login");
+        await Site.Navigate(page,origin,false);
+        await using var other = await browser.NewContextAsync();
+        Assert((await other.APIRequest.GetAsync(origin+"/api/auth/me")).Status == 401, "isolation");
+        scenario = "change";
+        Assert(await Site.Authenticate(other,demo,origin), "password");
+        var page2 = await other.NewPageAsync();
+        await Site.Navigate(page2,origin,true);
+        await page2.CloseAsync();
+        Assert(!page.IsClosed && page.Url.EndsWith("/status"), "old window");
+        Console.WriteLine("PASS login, cookie sharing + isolation, status, password, keeping previous page");
+        foreach (var (test,part) in new[] { ("student","강사"), ("unassigned","과정"), ("failed","비밀번호"), ("inactive","비활성"),
+            ("limited","제한"), ("redirect","차단"), ("mismatch","일치") })
+        {
+            scenario = test;
+            int before = posts;
+            try { await Site.Authenticate(other,demo,origin); throw new Exception(test); }
+            catch(LoginIssue ex) { Assert(ex.Message.Contains(part) && posts == before + 1, test + " " + ex.Message); }
+        }
+        Console.WriteLine("PASS invalid role, unassigned, failed, inactive, 429, blocked redirect, mismatch, no retries");
+        await app.StopAsync();
+    }
+}
+

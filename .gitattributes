@@ -1,0 +1,4 @@
+*.cs diff=csharp
+*.mp3 binary
+*.ico binary
+*.png binary

@@ -1,0 +1,31 @@
+# .NET and IDE output
+bin/
+obj/
+artifacts/
+publish/
+TestResults/
+.vs/
+.idea/
+*.user
+*.suo
+*.exe
+*.dll
+*.pdb
+*.zip
+*.log
+*.tmp
+
+# Local application state and credentials
+account.dat*
+last-start.txt*
+startup-initialized*
+.env
+.env.*
+!.env.example
+*.pfx
+*.pem
+*.key
+*.snk
+*.pubxml.user
+Thumbs.db
+Desktop.ini
