@@ -124,7 +124,14 @@ internal static class Tests
         using var notice = new Notice(session,session.Start);
         using var preview = new PreviewDialog(lib,player);
         using var account = new AccountDialog(storage, () => {});
-        foreach (var window in new Form[]{notice,preview,account})
+        using var about = new AboutDialog();
+        var assemblyVersion = typeof(AppInfo).Assembly.GetName().Version!;
+        Assert(AppInfo.Version == $"v{assemblyVersion.ToString(3)}" && AppInfo.DisplayName.Length <= 63, "tray version");
+        var labels = about.Controls.OfType<Label>().ToDictionary(c => c.Text.Replace("\n", " "));
+        Assert(about.Text.Contains(AppInfo.Version) && labels.ContainsKey(AppInfo.Description) &&
+            labels.ContainsKey(AppInfo.Copyright), "about metadata");
+        Assert(!labels[AppInfo.Product].Bounds.IntersectsWith(labels[AppInfo.Version].Bounds), "version badge layout");
+        foreach (var window in new Form[]{notice,preview,account,about})
         {
             window.Opacity = 0;
             window.Show();
@@ -138,7 +145,7 @@ internal static class Tests
             window.Close();
             bmp.Save(Path.Combine(Root, window.GetType().Name + ".png"));
         }
-        Console.WriteLine("PASS primary display " + Displays.Primary + ", 3 dialog renders");
+        Console.WriteLine($"PASS primary display {Displays.Primary}, 4 dialog renders, {AppInfo.DisplayName}");
     }
 
     static async Task Browser()

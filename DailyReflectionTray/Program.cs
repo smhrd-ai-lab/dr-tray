@@ -44,6 +44,7 @@ internal sealed class Tray : ApplicationContext
     private readonly Player player = new();
     private AccountDialog? account;
     private PreviewDialog? preview;
+    private AboutDialog? about;
     private Notice? notice;
     private string last = "";
     private bool opening, closing, blocked;
@@ -75,6 +76,12 @@ internal sealed class Tray : ApplicationContext
         };
         menu.Items.Add(startup);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add($"프로그램 정보  ·  {AppInfo.Version}", null, (_, _) =>
+        {
+            if (about is null || about.IsDisposed) about = new AboutDialog();
+            about.Show();
+            about.Activate();
+        });
         menu.Items.Add("프로그램 종료", null, (_, _) =>
         {
             if ((chrome.HasWindows || opening) && MessageBox.Show(
@@ -86,7 +93,7 @@ internal sealed class Tray : ApplicationContext
         icon = new NotifyIcon
         {
             Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!),
-            Text = "데일리 리플렉션", Visible = true, ContextMenuStrip = menu
+            Text = AppInfo.DisplayName, Visible = true, ContextMenuStrip = menu
         };
         try { startup.Checked = store.InitializeAutoStart(); }
         catch { Info("Windows 자동 실행을 설정하지 못했습니다. 트레이 메뉴에서 다시 시도해 주세요."); }
@@ -172,6 +179,7 @@ internal sealed class Tray : ApplicationContext
         {
             closing = true;
             timer.Dispose();
+            about?.Dispose();
             icon.Visible = false;
             icon.Dispose();
             menu.Dispose();

@@ -100,7 +100,7 @@ internal sealed class Notice : Form
 
 internal class Dialog : Form
 {
-    protected Dialog(string title, int height)
+    protected Dialog(string title, int height, int titleWidth = 432)
     {
         Font = new Font("맑은 고딕", 10);
         ForeColor = Theme.Navy;
@@ -113,7 +113,7 @@ internal class Dialog : Form
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
         ClientSize = new Size(480, height);
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        Place(new Label { Text = title, Font = new Font(Font.FontFamily, 16, FontStyle.Bold) }, 24, 19, 432, 38);
+        Place(new Label { Text = title, Font = new Font(Font.FontFamily, 16, FontStyle.Bold) }, 24, 19, titleWidth, 38);
     }
 
     protected T Place<T>(T control, int x, int y, int w, int h) where T : Control
@@ -121,6 +121,34 @@ internal class Dialog : Form
         control.SetBounds(x, y, w, h);
         Controls.Add(control);
         return control;
+    }
+}
+
+internal sealed class AboutDialog : Dialog
+{
+    internal AboutDialog() : base(AppInfo.Product, 320, 332)
+    {
+        Text = $"프로그램 정보 · {AppInfo.Version}";
+        Place(new Label
+        {
+            Text = AppInfo.Version, Font = new Font(Font, FontStyle.Bold),
+            TextAlign = ContentAlignment.MiddleCenter, BackColor = Color.FromArgb(235, 242, 255),
+            ForeColor = Theme.Blue
+        }, 368, 20, 88, 31);
+        Place(new Label { Text = AppInfo.Description.Replace(". ", ".\n"), ForeColor = Theme.Muted }, 24, 68, 432, 55);
+        Place(new Panel { BackColor = Color.FromArgb(224, 231, 241) }, 24, 133, 432, 1);
+        void Row(int y, string name, string text)
+        {
+            Place(new Label { Text = name, Font = new Font(Font, FontStyle.Bold) }, 24, y, 116, 26);
+            Place(new Label { Text = text }, 145, y, 311, 26);
+        }
+        Row(151, "지금 열기", "알림 없이 회고 사이트를 엽니다.");
+        Row(183, "계정 관리", "로그인할 강사 계정을 등록하거나 삭제합니다.");
+        Row(215, "음성 미리 듣기", "차임벨과 안내 음성을 확인합니다.");
+        Place(new Label { Text = AppInfo.Copyright, ForeColor = Theme.Muted }, 24, 271, 306, 28);
+        var close = Place(Theme.Button("닫기"), 346, 260, 110, 40);
+        close.Click += (_, _) => Close();
+        AcceptButton = CancelButton = close;
     }
 }
 

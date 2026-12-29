@@ -1,6 +1,23 @@
-# 데일리 리플렉션 강사용 트레이
+# 데일리 리플렉션 강사용 트레이 v1.0.1
 
-Windows x64용 .NET 10 WinForms 앱이다. Microsoft.Playwright 1.66.1과 NAudio 2.2.1을 사용한다. 강의실 PC에서 실행하는 방법은 [사용 안내](사용안내.txt)를 참고한다.
+강의실 PC에서 회고 시작 시각에 화면과 음성으로 알림을 보내고, 등록한 강사 계정으로 Chrome에서 데일리 리플렉션에 자동 로그인한다. 회고 시간은 20분이다. 평소에는 Windows 알림 영역의 파란 책 아이콘으로 조작한다.
+
+**AI LAB** · Windows x64 · [설치 및 사용 안내](사용안내.txt)
+
+저장소의 **Releases → v1.0.1**에서 `DailyReflectionTray-v1.0.1-win-x64.exe`를 다운로드한다. Google Chrome이 설치된 PC에서 실행한다.
+
+| 한국 시간 | 오전 회고 | 오후 회고 |
+| --- | --- | --- |
+| 월요일 | 12:30~12:50 | 16:30~16:50 |
+| 화요일~금요일 | 12:30~12:50 | 17:30~17:50 |
+
+토요일과 일요일은 쉬고 평일 공휴일에는 같은 일정으로 실행한다. 회고가 끝나면 안내창만 닫힌다. Chrome은 강사가 직접 닫는다.
+
+## 버전 확인과 업데이트
+
+- **실행 중** 파란 책 아이콘 위에 마우스를 올리거나 아이콘을 오른쪽 클릭해 **프로그램 정보**를 연다.
+- **실행 전** EXE를 오른쪽 클릭하고 **속성 → 자세히**에서 파일 설명과 제품 버전을 확인한다. v1.0.1의 파일 버전은 `1.0.1.0`이다.
+- **업데이트** 기존 앱으로 연 Chrome 창을 닫고 트레이의 **프로그램 종료**를 선택한다. 새 EXE를 보관할 위치에 저장하고 한 번 실행한다. 자동 실행이 켜져 있으면 새 경로로 갱신된다.
 
 ## 저장소 구성
 
@@ -11,17 +28,20 @@ Windows x64용 .NET 10 WinForms 앱이다. Microsoft.Playwright 1.66.1과 NAudio
 
 ## 빌드와 게시
 
-.NET 10 SDK가 설치된 Windows에서 저장소 루트로 이동한 뒤 실행한다. 최초 복원에는 NuGet 패키지를 받을 수 있는 환경이 필요하다.
+.NET 10 SDK가 설치된 Windows에서 저장소 루트로 이동한 뒤 실행한다. WinForms와 Microsoft.Playwright 1.66.1, NAudio 2.2.1을 사용한다. 최초 복원에는 NuGet 패키지를 받을 수 있는 환경이 필요하다.
 
 ```powershell
 dotnet restore DailyReflectionTray.slnx
 dotnet build DailyReflectionTray.slnx -c Release --no-restore
 dotnet publish DailyReflectionTray/DailyReflectionTray.csproj -c Release --no-restore -o ./artifacts/publish
+$exe = Get-Item ./artifacts/publish/DailyReflectionTray.exe
+$version = $exe.VersionInfo.ProductVersion
+Copy-Item -LiteralPath $exe.FullName -Destination "./artifacts/DailyReflectionTray-$version-win-x64.exe"
 ```
 
-배포할 파일은 `artifacts/publish/DailyReflectionTray.exe` 하나다. .NET 런타임, Playwright 드라이버, 로고, 차임벨과 음성을 포함한다. 실행 시 .NET이 사용자 임시 폴더에 내부 파일을 자동으로 푼다. Google Chrome은 PC에 설치된 버전을 쓴다. 첫 실행 때 현재 Windows 사용자의 시작 프로그램에 원본 EXE 경로를 등록한다. 트레이 메뉴에서 해제하면 다음 실행에도 꺼져 있다. 켠 상태에서 EXE를 옮기면 새 위치에서 한 번 실행해 등록 경로를 갱신한다.
+배포할 파일은 `artifacts/DailyReflectionTray-v1.0.1-win-x64.exe` 하나다. .NET 런타임, Playwright 드라이버, 로고, 차임벨과 음성을 포함한다. 실행 시 .NET이 사용자 임시 폴더에 내부 파일을 자동으로 푼다. Google Chrome은 PC에 설치된 버전을 쓴다. 첫 실행 때 현재 Windows 사용자의 시작 프로그램에 EXE 경로를 등록한다. 트레이 메뉴에서 해제하면 다음 실행에도 꺼져 있다.
 
-운영 주소는 고정이다. 설정 예시 JSON은 설계 참고용이며 앱이 외부 파일에서 서버 주소나 추첨 비율을 가져오지 않는다.
+버전의 기준은 [앱 프로젝트](DailyReflectionTray/DailyReflectionTray.csproj)의 `Version`이다. 앱 화면과 EXE의 제품 버전에는 `v`를 붙이고, Windows 파일 버전은 마지막에 `.0`을 붙인다. 릴리스 태그와 다운로드 파일명은 제품 버전에 맞춘다.
 
 ## 검증
 
@@ -41,7 +61,7 @@ dotnet run --project Tests -c Release --no-build -- browser
 단일 EXE 검증은 새 폴더에 EXE 하나만 복사하고 아래 명령으로 실행한다. 계정, 알림, 스피커를 사용하지 않는다. 종료 코드 0이면 아이콘, 로고, 34개 음원, 내장 드라이버와 오프라인 Chrome 검사가 통과한 것이다. 10~13이면 아이콘·로고·음원 구성·디코딩, 14이면 드라이버, 15이면 Chrome을 확인한다.
 
 ```powershell
-$check = Start-Process -FilePath '.\DailyReflectionTray.exe' -ArgumentList '--verify-bundle' -WindowStyle Hidden -Wait -PassThru
+$check = Start-Process -FilePath '.\DailyReflectionTray-v1.0.1-win-x64.exe' -ArgumentList '--verify-bundle' -WindowStyle Hidden -Wait -PassThru
 $check.ExitCode
 ```
 
