@@ -2,3 +2,5 @@
 *.mp3 binary
 *.ico binary
 *.png binary
+docs/*.pdf binary
+docs/*-manual-*.html -text -diff

@@ -6,6 +6,14 @@
 
 저장소의 **Releases → v1.0.2**에서 `DailyReflectionTray-v1.0.2-win-x64.exe`를 다운로드한다. Google Chrome이 설치된 PC에서 실행한다.
 
+## 강사용 사용 매뉴얼
+
+[PDF 바로 보기](docs/DailyReflectionTray-v1.0.2-manual-ko.pdf) · [화면 확대가 가능한 HTML 매뉴얼](docs/DailyReflectionTray-v1.0.2-manual-ko.html)
+
+처음 사용하는 강사는 3~8쪽에서 실행 파일 열기, 강사 계정 등록, 로그인 확인과 자동 실행 설정을 순서대로 따라 할 수 있다. 9~13쪽은 예약 시간표와 Chrome이 열리는 위치, 14~17쪽은 수업 전 점검과 공용 PC 관리, 18~19쪽은 자주 묻는 질문이다.
+
+**Releases → v1.0.2 → Assets**에서 매뉴얼을 내려받을 수 있다. HTML 파일은 다운로드한 뒤 Chrome에서 연다. 목차에서 원하는 쪽으로 이동하고 화면이나 단계 제목을 누르면 해당 부분이 확대된다. PDF도 HTML에 포함되어 있다.
+
 ## 테스트 작동
 
 트레이의 파란 책 아이콘을 오른쪽 클릭하고 **테스트 작동**을 선택한다. 주말이나 예약 시간 밖에도 바로 실행된다.
