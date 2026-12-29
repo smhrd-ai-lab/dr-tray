@@ -45,7 +45,7 @@ internal sealed class Tray : ApplicationContext
     private AccountDialog? account;
     private PreviewDialog? preview;
     private AboutDialog? about;
-    private Notice? notice;
+    private readonly Alerts alerts;
     private string last = "";
     private bool opening, closing, blocked;
     private DateTime? scheduledOpenUntil;
@@ -53,7 +53,17 @@ internal sealed class Tray : ApplicationContext
 
     internal Tray()
     {
+        alerts = new Alerts(library, player.Start, player.StopAnnouncement, OpenForSession);
         menu.Items.Add("지금 열기", null, (_, _) => _ = Open());
+        menu.Items.Add("테스트 작동", null, (_, _) =>
+        {
+            if (opening)
+            {
+                Info("Chrome을 여는 중입니다. 완료 후 다시 시도해 주세요.");
+                return;
+            }
+            alerts.Test(Schedule.Now);
+        });
         menu.Items.Add("계정 관리…", null, (_, _) => Edit());
         menu.Items.Add("음성 미리 듣기…", null, (_, _) =>
         {
@@ -108,7 +118,7 @@ internal sealed class Tray : ApplicationContext
     {
         Application.Idle -= FirstRun;
         Check(Schedule.Now);
-        if (!store.HasAccount && notice is null) Edit();
+        if (!store.HasAccount && alerts.Current is null) Edit();
     }
 
     private void Info(string message)
@@ -126,18 +136,16 @@ internal sealed class Tray : ApplicationContext
 
     private void Check(DateTime now)
     {
-        if (notice is { IsDisposed: false })
-        {
-            if (now >= notice.Until) notice.Close();
-            else notice.RefreshRemaining(now);
-        }
+        alerts.Refresh(now);
         if (Schedule.Due(now, last) is not Session session) return;
         last = session.Key;
         try { store.Mark(session); } catch { Info("알림 기록을 저장하지 못했습니다. 재실행 시 중복될 수 있습니다."); }
-        notice = new Notice(session, now);
-        notice.Show();
-        if (session.OnTime(now)) player.Start(library.Start(Random.Shared.Next));
-        if (opening) scheduledOpenUntil = session.End;
+        alerts.Start(session, now);
+    }
+
+    private void OpenForSession(DateTime end)
+    {
+        if (opening) scheduledOpenUntil = end;
         else _ = Open();
     }
 
@@ -179,6 +187,7 @@ internal sealed class Tray : ApplicationContext
         {
             closing = true;
             timer.Dispose();
+            alerts.Dispose();
             about?.Dispose();
             icon.Visible = false;
             icon.Dispose();

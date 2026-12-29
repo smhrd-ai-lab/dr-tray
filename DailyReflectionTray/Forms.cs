@@ -26,6 +26,7 @@ internal sealed class Notice : Form
     private readonly Button dismiss = Theme.Button("확인");
     private readonly Image? logo;
     private readonly bool late;
+    private readonly bool isTest;
     private int remaining;
     internal void RefreshRemaining(DateTime now)
     {
@@ -37,12 +38,14 @@ internal sealed class Notice : Form
     }
     internal DateTime Until => session.End;
 
-    internal Notice(Session session, DateTime now)
+    internal Notice(Session session, DateTime now, bool isTest = false)
     {
         this.session = session;
+        this.isTest = isTest;
         late = !session.OnTime(now);
         RefreshRemaining(now);
-        Text = "데일리 리플렉션";
+        Text = isTest ? "데일리 리플렉션 · 테스트 작동" : "데일리 리플렉션";
+        if (isTest) dismiss.Text = "테스트 닫기";
         DoubleBuffered = true;
         ResizeRedraw = true;
         AutoScaleMode = AutoScaleMode.None;
@@ -91,7 +94,7 @@ internal sealed class Notice : Form
             g.DrawImage(logo, (w - lw) / 2, (int)(h * .145) - lh / 2, lw, lh);
         }
         else Line(Text, .145f, .054f, Theme.Blue);
-        Line(session.Period, .31f, .048f, Theme.Blue);
+        Line(isTest ? $"테스트 작동  ·  {session.Period}" : session.Period, .31f, .048f, Theme.Blue);
         Line(late ? "회고가 진행 중입니다" : "회고를 시작합니다", .465f, .122f, Theme.Navy);
         Line(late ? $"{session.End:HH:mm}까지   ·   {remaining}분 남음" : $"{session.Start:HH:mm}  –  {session.End:HH:mm}",
             .64f, late ? .065f : .081f, Theme.Muted, false);
@@ -126,7 +129,7 @@ internal class Dialog : Form
 
 internal sealed class AboutDialog : Dialog
 {
-    internal AboutDialog() : base(AppInfo.Product, 320, 332)
+    internal AboutDialog() : base(AppInfo.Product, 352, 332)
     {
         Text = $"프로그램 정보 · {AppInfo.Version}";
         Place(new Label
@@ -143,10 +146,11 @@ internal sealed class AboutDialog : Dialog
             Place(new Label { Text = text }, 145, y, 311, 26);
         }
         Row(151, "지금 열기", "알림 없이 회고 사이트를 엽니다.");
-        Row(183, "계정 관리", "로그인할 강사 계정을 등록하거나 삭제합니다.");
-        Row(215, "음성 미리 듣기", "차임벨과 안내 음성을 확인합니다.");
-        Place(new Label { Text = AppInfo.Copyright, ForeColor = Theme.Muted }, 24, 271, 306, 28);
-        var close = Place(Theme.Button("닫기"), 346, 260, 110, 40);
+        Row(183, "테스트 작동", "시작 알림과 Chrome 자동 로그인을 실행합니다.");
+        Row(215, "계정 관리", "로그인할 강사 계정을 등록하거나 삭제합니다.");
+        Row(247, "음성 미리 듣기", "차임벨과 안내 음성을 확인합니다.");
+        Place(new Label { Text = AppInfo.Copyright, ForeColor = Theme.Muted }, 24, 303, 306, 28);
+        var close = Place(Theme.Button("닫기"), 346, 292, 110, 40);
         close.Click += (_, _) => Close();
         AcceptButton = CancelButton = close;
     }

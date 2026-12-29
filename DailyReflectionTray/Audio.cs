@@ -106,5 +106,6 @@ internal sealed class Player : IDisposable
         Status?.Invoke("재생을 멈췄습니다.");
     }
     internal void StopPreview() { if (!scheduled) Stop(); }
+    internal void StopAnnouncement() { if (scheduled) Stop(); }
     public void Dispose() => Stop();
 }

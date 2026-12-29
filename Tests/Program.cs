@@ -146,6 +146,66 @@ internal static class Tests
             bmp.Save(Path.Combine(Root, window.GetType().Name + ".png"));
         }
         Console.WriteLine($"PASS primary display {Displays.Primary}, 4 dialog renders, {AppInfo.DisplayName}");
+        TestAlerts(lib, session);
+    }
+
+    static void TestAlerts(Library library, Session scheduled)
+    {
+        var calls = new List<string>();
+        var opens = new List<DateTime>();
+        using var alerts = new Alerts(library, clips =>
+        {
+            Assert(clips.Length == 2 && clips[0] == library.Chime &&
+                library.Preview().Skip(1).Contains(clips[1]), "test chime and one announcement");
+            calls.Add("play");
+        }, () => calls.Add("stop"), end =>
+        {
+            calls.Add("open");
+            opens.Add(end);
+        });
+
+        var weekend = scheduled.Start.AddDays(-1).AddHours(5);
+        Assert(Schedule.Due(weekend, "") is null, "no Sunday schedule");
+        alerts.Test(weekend);
+        var test = alerts.Current!;
+        test.Opacity = 0;
+        Assert(test.Visible && test.Text.Contains("테스트 작동") &&
+            test.Until == weekend.AddMinutes(20) && opens.SequenceEqual([test.Until]), "immediate weekend test");
+        alerts.Test(weekend.AddSeconds(1));
+        Assert(alerts.Current == test && calls.SequenceEqual(["play", "open"]), "prevent duplicate test");
+        test.Bounds = new Rectangle(20, 20, 960, 540);
+        using (var bmp = new Bitmap(test.Width, test.Height))
+        {
+            test.DrawToBitmap(bmp, new Rectangle(Point.Empty, test.Size));
+            bmp.Save(Path.Combine(Root, "TestNotice.png"));
+        }
+        test.Controls.OfType<Button>().Single(b => b.Text == "테스트 닫기").PerformClick();
+        Assert(alerts.Current == null && calls.SequenceEqual(["play", "open", "stop"]), "dismiss test");
+
+        calls.Clear();
+        alerts.Test(scheduled.Start.AddSeconds(-1));
+        var before = alerts.Current!;
+        before.Opacity = 0;
+        alerts.Start(scheduled, scheduled.Start);
+        var real = alerts.Current!;
+        real.Opacity = 0;
+        Assert(before.IsDisposed && !real.Text.Contains("테스트") && real.Until == scheduled.End &&
+            calls.SequenceEqual(["play", "open", "stop", "play", "open"]), "scheduled start takes priority");
+        alerts.Test(scheduled.Start.AddMinutes(1));
+        Assert(alerts.Current == real && calls.Count == 5, "keep active scheduled notice");
+        alerts.Refresh(scheduled.End);
+        Assert(alerts.Current == null && calls.Count == 5, "close scheduled notice");
+
+        calls.Clear();
+        alerts.Test(weekend);
+        alerts.Current!.Opacity = 0;
+        alerts.Refresh(weekend.AddMinutes(20));
+        Assert(alerts.Current == null && calls.SequenceEqual(["play", "open", "stop"]), "expire test");
+        calls.Clear();
+        alerts.Start(scheduled, scheduled.Start.AddMinutes(3));
+        alerts.Current!.Opacity = 0;
+        Assert(calls.SequenceEqual(["open"]) && opens.Last() == scheduled.End, "late start stays silent");
+        Console.WriteLine("PASS test notice, audio and login dispatch, duplicate click, dismissal, expiry and scheduled priority");
     }
 
     static async Task Browser()
