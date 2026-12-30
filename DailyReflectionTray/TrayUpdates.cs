@@ -22,6 +22,7 @@ internal sealed class TrayUpdates : IDisposable
     private bool warned;
     private ReleaseManifest? pending;
     private bool requested;
+    private bool disposed;
 
     internal TrayUpdates(Func<bool> idle, Action exit, Action<string> notify)
     {
@@ -129,7 +130,9 @@ internal sealed class TrayUpdates : IDisposable
 
     public void Dispose()
     {
-        lifetime.Cancel();
-        lifetime.Dispose();
+        if (disposed) return;
+        disposed = true;
+        try { lifetime.Cancel(); }
+        finally { lifetime.Dispose(); }
     }
 }

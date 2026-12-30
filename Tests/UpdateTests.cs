@@ -6,6 +6,44 @@ using System.Text.Json;
 
 internal static partial class Tests
 {
+    static void TestTrayShutdown()
+    {
+        foreach (bool fromMenu in new[] { true, false })
+        {
+            Exception? failure = null;
+            var thread = new Thread(() =>
+            {
+                try
+                {
+                    Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException, true);
+                    // Use the real message loop and owner scope. Skip Start so tests never register
+                    // startup, read credentials, check GitHub or trigger a scheduled session.
+                    using var tray = new Tray();
+                    int exits = 0;
+                    tray.ThreadExit += (_, _) => exits++;
+                    void OnIdle(object? sender, EventArgs args)
+                    {
+                        Application.Idle -= OnIdle;
+                        if (fromMenu) tray.ExitItem.PerformClick();
+                        else tray.Quit(); // callback after a successful updater hand-off
+                    }
+                    Application.Idle += OnIdle;
+                    Application.Run(tray);
+                    Assert(exits == 1 && tray.ExitItem.IsDisposed, "tray exited once and released menu");
+                }
+                catch (Exception error) { failure = error; }
+            }) { IsBackground = true };
+            thread.SetApartmentState(ApartmentState.STA);
+            thread.Start();
+            Assert(thread.Join(TimeSpan.FromSeconds(10)), "tray exit timed out");
+            if (failure != null) throw new Exception($"tray shutdown (menu={fromMenu}): {failure.Message}", failure);
+        }
+        using var updates = new TrayUpdates(() => true, () => { }, _ => { });
+        updates.Dispose();
+        updates.Dispose();
+        Console.WriteLine("PASS WinForms tray menu exit, update exit callback, repeated disposal");
+    }
+
     static void TestUpdates()
     {
         var monday = new DateTime(2026, 12, 21);

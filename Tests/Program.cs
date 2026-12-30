@@ -42,6 +42,7 @@ internal static partial class Tests
         if (args.Contains("browser")) { await Browser(); return; }
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+        TestTrayShutdown();
         TestUpdates();
         TestManualItem();
         TestLoginFlow();

@@ -52,6 +52,7 @@ internal static class Program
         if (!first) return;
         ApplicationConfiguration.Initialize();
         using var tray = new Tray(started, restored);
+        tray.Start();
         Application.Run(tray);
     }
 }
@@ -60,6 +61,8 @@ internal sealed class Tray : ApplicationContext
 {
     private readonly NotifyIcon icon;
     private readonly ContextMenuStrip menu = new();
+    private readonly ToolStripMenuItem startup = new("Windows 시작 시 실행");
+    internal ToolStripItem ExitItem { get; }
     private readonly Storage store = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DailyReflectionTray"));
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     private readonly Library library = new(Path.Combine(Bundle.Root, "assets", "audio"));
@@ -74,6 +77,7 @@ internal sealed class Tray : ApplicationContext
     private readonly Alerts alerts;
     private string last = "";
     private bool closing;
+    private bool disposed;
 
     internal Tray(EventWaitHandle? started = null, bool restored = false)
     {
@@ -110,7 +114,6 @@ internal sealed class Tray : ApplicationContext
             var date = next.Start.ToString("M월 d일 dddd HH:mm", new System.Globalization.CultureInfo("ko-KR"));
             Info($"{date}  ·  {next.Period} (한국 시간)");
         });
-        var startup = new ToolStripMenuItem("Windows 시작 시 실행");
         startup.Click += (_, _) =>
         {
             try { startup.Checked = store.SetAutoStart(!startup.Checked); }
@@ -126,7 +129,7 @@ internal sealed class Tray : ApplicationContext
             about.Show();
             about.Activate();
         });
-        menu.Items.Add("프로그램 종료", null, (_, _) =>
+        ExitItem = menu.Items.Add("프로그램 종료", null, (_, _) =>
         {
             if ((chrome.HasWindows || login.Opening) && MessageBox.Show(
                 "앱으로 연 Chrome 창이 닫힐 수 있습니다. 프로그램을 종료할까요?",
@@ -136,8 +139,13 @@ internal sealed class Tray : ApplicationContext
         icon = new NotifyIcon
         {
             Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!),
-            Text = AppInfo.DisplayName, Visible = true, ContextMenuStrip = menu
+            Text = AppInfo.DisplayName, ContextMenuStrip = menu
         };
+    }
+
+    internal void Start()
+    {
+        icon.Visible = true;
         try { startup.Checked = store.InitializeAutoStart(); }
         catch { Info("Windows 자동 실행을 설정하지 못했습니다. 트레이 메뉴에서 다시 시도해 주세요."); }
         icon.DoubleClick += (_, _) => _ = login.Open();
@@ -165,8 +173,9 @@ internal sealed class Tray : ApplicationContext
         !chrome.HasWindows && !login.Opening && login.Current == null &&
         preview is not { IsDisposed: false } && about is not { IsDisposed: false };
 
-    private void Quit()
+    internal void Quit()
     {
+        if (closing) return;
         closing = true;
         ExitThread();
     }
@@ -200,13 +209,17 @@ internal sealed class Tray : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        // WinForms disposes the context when its loop ends. The owner's using also calls Dispose.
+        if (disposing && !disposed)
         {
+            disposed = true;
             closing = true;
+            Application.Idle -= FirstRun;
             timer.Dispose();
             updates.Dispose();
             alerts.Dispose();
             login.Dispose();
+            preview?.Dispose();
             about?.Dispose();
             icon.Visible = false;
             icon.Dispose();
