@@ -41,6 +41,7 @@ internal static class Tests
         if (args.Contains("browser")) { await Browser(); return; }
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+        TestManualItem();
         const string command = "\"C:\\교실 앱\\DailyReflectionTray.exe\"";
         Assert(Storage.DesiredCommand(false, null, command) == command, "first launch starts with Windows");
         Assert(Storage.DesiredCommand(true, null, command) == null, "explicit disable persists");
@@ -147,6 +148,23 @@ internal static class Tests
         }
         Console.WriteLine($"PASS primary display {Displays.Primary}, 4 dialog renders, {AppInfo.DisplayName}");
         TestAlerts(lib, session);
+    }
+
+    static void TestManualItem()
+    {
+        const string url = "https://auth.smhrd.or.kr/manual/dr-tray/";
+        var requests = new List<System.Diagnostics.ProcessStartInfo>();
+        var messages = new List<string>();
+        using var item = Tray.CreateManualItem(start => { requests.Add(start); return null; }, messages.Add);
+        Assert(item.Text == "사용 매뉴얼" && requests.Count == 0, "manual menu");
+        item.PerformClick();
+        Assert(requests is [{ UseShellExecute: true, FileName: url, Arguments: "" }] && messages.Count == 0,
+            "manual opens directly in the default browser");
+
+        using var unavailable = Tray.CreateManualItem(_ => throw new System.ComponentModel.Win32Exception(1155), messages.Add);
+        unavailable.PerformClick();
+        Assert(messages.Count == 1 && messages[0].Contains(url), "manual fallback address");
+        Console.WriteLine("PASS manual menu click, direct browser URL, missing browser fallback");
     }
 
     static void TestAlerts(Library library, Session scheduled)

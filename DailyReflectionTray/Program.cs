@@ -1,3 +1,5 @@
+using System.ComponentModel;
+using System.Diagnostics;
 using System.Security.Principal;
 
 namespace DailyReflectionTray;
@@ -86,6 +88,7 @@ internal sealed class Tray : ApplicationContext
         };
         menu.Items.Add(startup);
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(CreateManualItem(Process.Start, Info));
         menu.Items.Add($"프로그램 정보  ·  {AppInfo.Version}", null, (_, _) =>
         {
             if (about is null || about.IsDisposed) about = new AboutDialog();
@@ -124,6 +127,19 @@ internal sealed class Tray : ApplicationContext
     private void Info(string message)
     {
         if (!closing) icon.ShowBalloonTip(5500, "데일리 리플렉션", message, ToolTipIcon.Info);
+    }
+
+    internal static ToolStripMenuItem CreateManualItem(Func<ProcessStartInfo, Process?> launch, Action<string> notify)
+    {
+        const string url = "https://auth.smhrd.or.kr/manual/dr-tray/";
+        return new("사용 매뉴얼", null, (_, _) =>
+        {
+            try { launch(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
+            {
+                notify($"기본 브라우저를 열 수 없습니다. 다음 주소를 직접 열어 주세요.\n{url}");
+            }
+        });
     }
 
     private void Edit()
