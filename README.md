@@ -1,10 +1,12 @@
-# 데일리 리플렉션 강사용 트레이 v1.0.3
+# 데일리 리플렉션 강사용 트레이 v1.0.4
 
 강의실 PC에서 회고 시작 시각에 화면과 음성으로 알림을 보내고, 등록한 강사 계정으로 Chrome에서 데일리 리플렉션에 자동 로그인한다. 회고 시간은 20분이다. 평소에는 Windows 알림 영역의 파란 책 아이콘으로 조작한다.
 
 **AI LAB** · Windows x64 · [설치 및 사용 안내](사용안내.txt)
 
-저장소의 **Releases → v1.0.3**에서 `DailyReflectionTray-v1.0.3-win-x64.exe`를 다운로드한다. Google Chrome이 설치된 PC에서 실행한다.
+[최신 Windows x64 실행 파일](https://github.com/smhrd-ai-lab/dr-tray/releases/latest/download/DailyReflectionTray.exe)을 쓰기 가능한 폴더에 저장하고 실행한다. Google Chrome이 필요하다. `update.json`은 앱이 읽는 파일이다.
+
+**v1.0.3 이하에서 올 때** 회고를 마치고 앱으로 연 Chrome 창을 닫은 뒤 트레이에서 **프로그램 종료**를 선택한다. 새 `DailyReflectionTray.exe`를 한 번 실행한다. 같은 Windows 사용자로 실행하면 저장한 계정과 자동 실행 설정이 유지된다. 이전 EXE를 가리키는 바로 가기는 새 경로로 변경한다.
 
 ## 첫 실행과 로그인 복구
 
@@ -21,7 +23,7 @@
 
 처음 사용하는 강사는 3~8쪽에서 실행 파일 열기, 강사 계정 등록, 로그인 확인과 자동 실행 설정을 순서대로 따라 할 수 있다. 9~13쪽은 예약 시간표와 Chrome이 열리는 위치, 14~17쪽은 수업 전 점검과 공용 PC 관리, 18~20쪽은 재로그인 방법과 자주 묻는 질문이다.
 
-**Releases → v1.0.3 → Assets**에서 매뉴얼을 내려받을 수 있다. HTML 파일은 다운로드한 뒤 Chrome에서 연다. 목차에서 원하는 쪽으로 이동하고 화면이나 단계 제목을 누르면 해당 부분이 확대된다. PDF도 HTML에 포함되어 있다.
+릴리스에 첨부한 v1.0.3 매뉴얼은 계정 등록과 회고 사용법을 설명한다. HTML은 Chrome에서 열어 화면을 확대할 수 있다. v1.0.4의 파일명과 자동 업데이트 방법은 [현재 사용자 안내](사용안내.txt)를 따른다.
 
 ## 테스트 작동
 
@@ -47,8 +49,10 @@
 ## 버전 확인과 업데이트
 
 - **실행 중** 파란 책 아이콘 위에 마우스를 올리거나 아이콘을 오른쪽 클릭해 **프로그램 정보**를 연다.
-- **실행 전** EXE를 오른쪽 클릭하고 **속성 → 자세히**에서 파일 설명과 제품 버전을 확인한다. v1.0.3의 파일 버전은 `1.0.3.0`이다.
-- **업데이트** 기존 앱으로 연 Chrome 창을 닫고 트레이의 **프로그램 종료**를 선택한다. 새 EXE를 보관할 위치에 저장하고 한 번 실행한다. 자동 실행이 켜져 있으면 새 경로로 갱신된다.
+- **실행 전** EXE를 오른쪽 클릭하고 **속성 → 자세히**에서 파일 설명과 제품 버전을 확인한다. v1.0.4의 파일 버전은 `1.0.4.0`이다.
+- **자동 확인** 시작 10~60초 후와 이후 3시간마다 최신 정식 릴리스를 확인한다. 통신 실패 시 기존 앱이 계속 작동하고 15분 뒤 다시 확인한다. 트레이의 **업데이트 확인**으로 직접 확인할 수도 있다.
+- **설치 대기** 회고 5분 전부터 종료까지, 테스트, 로그인, 계정 관리, 음성 미리 듣기, 프로그램 정보나 앱이 연 Chrome 창이 남아 있으면 대기한다. 일반 Chrome 창은 대상에서 제외한다.
+- **설치와 복구** 사용이 끝나면 새 EXE로 교체하고 같은 경로에서 다시 시작한다. 도우미가 응답하지 않으면 기존 프로세스를 유지한다. 새 앱이 시작되지 않으면 백업을 복구하고 같은 파일의 자동 재시도를 보류한다. **업데이트 확인**으로 재시도할 수 있다.
 
 ## 저장소 구성
 
@@ -56,6 +60,7 @@
 - [assets/](assets/)에는 아이콘, 로고, 차임벨 1개와 안내 음성 33개가 있다. 빌드할 때 이 폴더의 파일을 사용한다.
 - [Tests/api/](Tests/api/)에는 로컬 모의 서버가 사용하는 가상 응답 3개가 있다. 테스트에 실계정은 필요 없다.
 - 사용자 계정 파일, 실행 기록, 빌드 결과와 배포 EXE는 Git에서 제외한다.
+- [TrayUpdates.cs](DailyReflectionTray/TrayUpdates.cs)에서 확인 주기와 설치 시점을, [UpdateFeed.cs](DailyReflectionTray/UpdateFeed.cs)에서 서명과 다운로드를, [UpdateInstaller.cs](DailyReflectionTray/UpdateInstaller.cs)에서 복사본의 준비 응답과 교체·복구를 처리한다.
 
 ## 빌드와 게시
 
@@ -64,15 +69,22 @@
 ```powershell
 dotnet restore DailyReflectionTray.slnx
 dotnet build DailyReflectionTray.slnx -c Release --no-restore
-dotnet publish DailyReflectionTray/DailyReflectionTray.csproj -c Release --no-restore -o ./artifacts/publish
-$exe = Get-Item ./artifacts/publish/DailyReflectionTray.exe
-$version = $exe.VersionInfo.ProductVersion
-Copy-Item -LiteralPath $exe.FullName -Destination "./artifacts/DailyReflectionTray-$version-win-x64.exe"
+dotnet publish DailyReflectionTray/DailyReflectionTray.csproj -c Release --no-restore -o ./artifacts/local
 ```
 
-배포할 파일은 `artifacts/DailyReflectionTray-v1.0.3-win-x64.exe` 하나다. .NET 런타임, Playwright 드라이버, 로고, 차임벨과 음성을 포함한다. 실행 시 .NET이 사용자 임시 폴더에 내부 파일을 자동으로 푼다. Google Chrome은 PC에 설치된 버전을 쓴다. 첫 실행 때 현재 Windows 사용자의 시작 프로그램에 EXE 경로를 등록한다. 트레이 메뉴에서 해제하면 다음 실행에도 꺼져 있다.
+로컬 시험용 `artifacts/local/DailyReflectionTray.exe`에는 .NET 런타임, Playwright 드라이버, 로고, 차임벨과 음성이 포함된다. 실행 시 .NET이 사용자 임시 폴더에 내부 파일을 자동으로 푼다. Google Chrome은 PC에 설치된 버전을 쓴다. 첫 실행 때 현재 Windows 사용자의 시작 프로그램에 EXE 경로를 등록한다. 트레이 메뉴에서 해제하면 다음 실행에도 꺼져 있다.
 
-버전의 기준은 [앱 프로젝트](DailyReflectionTray/DailyReflectionTray.csproj)의 `Version`이다. 앱 화면과 EXE의 제품 버전에는 `v`를 붙이고, Windows 파일 버전은 마지막에 `.0`을 붙인다. 릴리스 태그와 다운로드 파일명은 제품 버전에 맞춘다.
+버전의 기준은 [앱 프로젝트](DailyReflectionTray/DailyReflectionTray.csproj)의 `Version`이다. 제품 버전과 릴리스 태그에는 `v`를 붙이고 Windows 파일 버전에는 마지막에 `.0`을 붙인다. 이후 릴리스에서도 EXE 이름을 유지한다.
+
+### 정식 릴리스 만들기
+
+1. 버전과 안내를 갱신하고 PowerShell 7.4 이상에서 `./Tests/Test-Upgrade.ps1`을 실행한다. 독립된 시험용 서명키와 두 버전의 단일 EXE로 교체, 복구와 실패 동작을 검사한다.
+2. 서명용 Windows 계정에서 `./tools/Build-Release.ps1`을 실행한다. 빌드, 테스트, 번들 검사, 서명, 검증 후 `artifacts/releases/vX.Y.Z/`에 게시 파일을 만든다. 이 명령만으로 GitHub에 게시되지는 않는다.
+3. 변경을 커밋하고 같은 커밋의 태그를 원격에 올린 뒤 `./tools/Build-Release.ps1 -Publish -NotesFile ./artifacts/release-notes.md`를 실행하면 빌드와 검증을 거쳐 GitHub 초안의 파일 해시를 확인한 뒤 최신으로 발행한다. GitHub CLI와 저장소 배포 권한이 필요하다.
+
+앱은 [최신 업데이트 정보](https://github.com/smhrd-ai-lab/dr-tray/releases/latest/download/update.json)의 ECDSA P-256 서명을 확인한 뒤 더 높은 버전의 고정 태그에서만 EXE를 받는다. 크기, SHA-256과 제품 버전을 검사한다. 교체 전 임시 폴더 `.DailyReflectionTray.exe.update`에 기존 EXE의 복사본을 두고, 도우미가 원본과 패키지를 다시 확인한 뒤 준비 신호를 보낸다. 기존 앱이 승인하고 종료하면 도우미가 파일을 교체한다. 새 트레이가 메시지 루프에 진입해 시작 신호를 보내야 백업을 지운다. 대기 한도는 60초다.
+
+서명키는 개발 PC에서 Windows 사용자별 DPAPI로 보호한다. 앱과 저장소에는 공개키만 포함한다. 키가 없는 환경에서는 정식 서명을 중단한다. 배포 PC를 옮길 때는 기존 키에 접근 가능한 상태에서 안전하게 이전해야 한다. 키를 잃으면 기존 설치본에 새 키를 전달하기 위해 수동 배포가 필요하다. 업데이트 서명은 Windows Authenticode 게시자 인증과 별개다.
 
 ## 검증
 
@@ -94,7 +106,7 @@ dotnet run --project Tests -c Release --no-build -- browser
 단일 EXE 검증은 새 폴더에 EXE 하나만 복사하고 아래 명령으로 실행한다. 계정, 알림, 스피커를 사용하지 않는다. 종료 코드 0이면 아이콘, 로고, 34개 음원, 내장 드라이버와 오프라인 Chrome 검사가 통과한 것이다. 10~13이면 아이콘·로고·음원 구성·디코딩, 14이면 드라이버, 15이면 Chrome을 확인한다.
 
 ```powershell
-$check = Start-Process -FilePath '.\DailyReflectionTray-v1.0.3-win-x64.exe' -ArgumentList '--verify-bundle' -WindowStyle Hidden -Wait -PassThru
+$check = Start-Process -FilePath '.\DailyReflectionTray.exe' -ArgumentList '--verify-bundle' -WindowStyle Hidden -Wait -PassThru
 $check.ExitCode
 ```
 

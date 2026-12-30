@@ -38,9 +38,11 @@ internal static partial class Tests
 
     static async Task Run(string[] args)
     {
+        if (args is ["verify-release", var directory]) { await VerifyRelease(directory); return; }
         if (args.Contains("browser")) { await Browser(); return; }
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+        TestUpdates();
         TestManualItem();
         TestLoginFlow();
         const string command = "\"C:\\교실 앱\\DailyReflectionTray.exe\"";

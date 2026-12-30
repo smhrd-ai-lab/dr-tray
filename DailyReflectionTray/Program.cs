@@ -14,23 +14,44 @@ internal static class Program
             Environment.ExitCode = Bundle.Verify();
             return;
         }
+        if (args is ["--update", var pid, var token] && int.TryParse(pid, out int parent) &&
+            Guid.TryParseExact(token, "N", out var transaction))
+        {
+            Environment.ExitCode = UpdateInstaller.Run(parent, transaction);
+            return;
+        }
+        bool restored = args is ["--restored"];
+        Guid startup = default;
+        if (args.Length > 0 && !restored &&
+            !(args is ["--updated", var key] && Guid.TryParseExact(key, "N", out startup))) return;
         Application.SetUnhandledExceptionMode(UnhandledExceptionMode.CatchException);
         Application.ThreadException += (_, _) => ReportFailure();
-        try { Run(); }
-        catch (Exception) { ReportFailure(); }
+        try { Run(startup, restored); }
+        catch (Exception)
+        {
+            if (startup == default) ReportFailure();
+            Environment.ExitCode = 1;
+        }
     }
 
     private static void ReportFailure() => MessageBox.Show(
         "작업을 완료하지 못했습니다. 실행 파일과 Windows 사용자 권한을 확인하고 앱을 다시 시작해 주세요.",
         "데일리 리플렉션", MessageBoxButtons.OK, MessageBoxIcon.Warning);
 
-    private static void Run()
+    private static void Run(Guid startup, bool restored)
     {
+        if (!restored && startup == default && Mutex.TryOpenExisting(UpdateInstaller.Replacing, out var replacing))
+        {
+            replacing.Dispose();
+            return;
+        }
+        using var started = startup == default ? null :
+            EventWaitHandle.OpenExisting(UpdateInstaller.EventName(startup, "started"));
         using var identity = WindowsIdentity.GetCurrent();
         using var single = new Mutex(true, @"Global\DailyReflectionTray-" + identity.User!.Value, out var first);
         if (!first) return;
         ApplicationConfiguration.Initialize();
-        using var tray = new Tray();
+        using var tray = new Tray(started, restored);
         Application.Run(tray);
     }
 }
@@ -45,16 +66,22 @@ internal sealed class Tray : ApplicationContext
     private readonly Chrome chrome = new();
     private readonly Player player = new();
     private readonly LoginFlow login;
+    private readonly TrayUpdates updates;
+    private readonly EventWaitHandle? started;
+    private readonly bool restored;
     private PreviewDialog? preview;
     private AboutDialog? about;
     private readonly Alerts alerts;
     private string last = "";
     private bool closing;
 
-    internal Tray()
+    internal Tray(EventWaitHandle? started = null, bool restored = false)
     {
+        this.started = started;
+        this.restored = restored;
         login = new LoginFlow(store, chrome.Open);
         alerts = new Alerts(library, player.Start, player.StopAnnouncement, _ => login.Open());
+        updates = new TrayUpdates(CanRestart, Quit, Info);
         menu.Items.Add("지금 열기", null, (_, _) => _ = login.Open());
         menu.Items.Add("테스트 작동", null, (_, _) =>
         {
@@ -92,6 +119,7 @@ internal sealed class Tray : ApplicationContext
         menu.Items.Add(startup);
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add(CreateManualItem(Process.Start, Info));
+        menu.Items.Add("업데이트 확인", null, (_, _) => updates.Manual());
         menu.Items.Add($"프로그램 정보  ·  {AppInfo.Version}", null, (_, _) =>
         {
             if (about is null || about.IsDisposed) about = new AboutDialog();
@@ -103,8 +131,7 @@ internal sealed class Tray : ApplicationContext
             if ((chrome.HasWindows || login.Opening) && MessageBox.Show(
                 "앱으로 연 Chrome 창이 닫힐 수 있습니다. 프로그램을 종료할까요?",
                 "데일리 리플렉션", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
-            closing = true;
-            ExitThread();
+            Quit();
         });
         icon = new NotifyIcon
         {
@@ -115,7 +142,11 @@ internal sealed class Tray : ApplicationContext
         catch { Info("Windows 자동 실행을 설정하지 못했습니다. 트레이 메뉴에서 다시 시도해 주세요."); }
         icon.DoubleClick += (_, _) => _ = login.Open();
         try { last = store.Last; } catch { Info("이전 알림 기록을 읽지 못했습니다."); }
-        timer.Tick += (_, _) => Check(Schedule.Now);
+        timer.Tick += (_, _) =>
+        {
+            Check(Schedule.Now);
+            if (!closing) updates.Tick();
+        };
         timer.Start();
         Application.Idle += FirstRun;
     }
@@ -123,8 +154,21 @@ internal sealed class Tray : ApplicationContext
     private void FirstRun(object? sender, EventArgs e)
     {
         Application.Idle -= FirstRun;
+        // Only report a healthy startup once WinForms has entered its message loop.
+        started?.Set();
+        if (restored) Info("새 버전을 실행하지 못해 이전 버전으로 복구했습니다. 업데이트 확인에서 다시 시도할 수 있습니다.");
         Check(Schedule.Now);
         login.Initialize();
+    }
+
+    private bool CanRestart() => !closing && !menu.Visible && alerts.Current == null &&
+        !chrome.HasWindows && !login.Opening && login.Current == null &&
+        preview is not { IsDisposed: false } && about is not { IsDisposed: false };
+
+    private void Quit()
+    {
+        closing = true;
+        ExitThread();
     }
 
     private void Info(string message)
@@ -160,6 +204,7 @@ internal sealed class Tray : ApplicationContext
         {
             closing = true;
             timer.Dispose();
+            updates.Dispose();
             alerts.Dispose();
             login.Dispose();
             about?.Dispose();

@@ -26,6 +26,9 @@ startup-initialized*
 *.pem
 *.key
 *.snk
+*.dpapi
+*.p8
+*.exe.update/
 *.pubxml.user
 Thumbs.db
 Desktop.ini

@@ -9,6 +9,7 @@
     <SelfContained>true</SelfContained>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="UpdateProbe.cs" />
     <ProjectReference Include="../DailyReflectionTray/DailyReflectionTray.csproj" />
     <FrameworkReference Include="Microsoft.AspNetCore.App" />
     <None Update="api/*.json" CopyToOutputDirectory="PreserveNewest" />
