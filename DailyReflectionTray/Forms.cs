@@ -103,6 +103,8 @@ internal sealed class Notice : Form
 
 internal class Dialog : Form
 {
+    protected Label Heading { get; }
+
     protected Dialog(string title, int height, int titleWidth = 432)
     {
         Font = new Font("맑은 고딕", 10);
@@ -116,7 +118,7 @@ internal class Dialog : Form
         MaximizeBox = MinimizeBox = ShowInTaskbar = false;
         ClientSize = new Size(480, height);
         Icon = Icon.ExtractAssociatedIcon(Environment.ProcessPath!);
-        Place(new Label { Text = title, Font = new Font(Font.FontFamily, 16, FontStyle.Bold) }, 24, 19, titleWidth, 38);
+        Heading = Place(new Label { Text = title, Font = new Font(Font.FontFamily, 16, FontStyle.Bold) }, 24, 19, titleWidth, 38);
     }
 
     protected T Place<T>(T control, int x, int y, int w, int h) where T : Control
@@ -184,38 +186,140 @@ internal sealed class PreviewDialog : Dialog
 
 internal sealed class AccountDialog : Dialog
 {
-    internal AccountDialog(Storage store, Action updated) : base("강사 계정 관리", 352)
+    private readonly Storage store;
+    private readonly Action<Account, bool> signIn;
+    private readonly string? savedId;
+    private readonly Label hint, status;
+    private readonly TextBox id, password;
+    private readonly Button submit, remove;
+    private bool login, passwordChange;
+    private string action = "저장";
+
+    internal AccountDialog(Storage store, string? initialId, Action<Account, bool> signIn)
+        : base("강사 계정 관리", 388)
     {
-        Place(new Label { Text = "공용 Windows 계정에서는 다음 사용자가 이 계정으로 로그인할 수 있습니다. 수업 후 계정을 삭제해 주세요.", ForeColor = Theme.Muted }, 24, 66, 432, 55);
-        Place(new Label { Text = "아이디" }, 24, 139, 88, 28);
-        Place(new Label { Text = "비밀번호" }, 24, 187, 88, 28);
-        var id = Place(new TextBox { MaxLength = 100 }, 118, 136, 338, 30);
-        var password = Place(new TextBox { MaxLength = 1024, UseSystemPasswordChar = true }, 118, 184, 338, 30);
-        var status = Place(new Label { ForeColor = Color.Firebrick }, 24, 228, 432, 46);
-        try { id.Text = store.Read()?.Id ?? ""; }
-        catch { status.Text = "저장된 정보를 읽을 수 없습니다. 다시 등록해 주세요."; }
-        var remove = Place(Theme.Button("계정 삭제", false), 24, 288, 114, 40);
-        remove.Enabled = store.HasAccount;
-        var save = Place(Theme.Button("저장"), 336, 288, 120, 40);
-        AcceptButton = save;
-        save.Click += (_, _) =>
+        this.store = store;
+        this.signIn = signIn;
+        savedId = store.HasAccount ? initialId : null;
+        ShowInTaskbar = true;
+        hint = Place(new Label
         {
-            if (string.IsNullOrWhiteSpace(id.Text) || password.Text.Length == 0)
-            { status.Text = "아이디와 비밀번호를 모두 입력해 주세요."; return; }
-            try { store.Save(new(id.Text, password.Text)); }
-            catch { status.Text = "계정을 암호화해 저장하지 못했습니다."; return; }
-            updated();
-            Close();
-        };
+            Padding = new Padding(10, 0, 10, 0), TextAlign = ContentAlignment.MiddleLeft,
+            UseMnemonic = false
+        }, 24, 63, 432, 68);
+        Place(new Label { Text = "아이디" }, 24, 154, 88, 28);
+        Place(new Label { Text = "비밀번호" }, 24, 202, 88, 28);
+        id = Place(new TextBox { Text = initialId ?? "", MaxLength = 100, AccessibleName = "강사 아이디" }, 118, 151, 338, 30);
+        password = Place(new TextBox { MaxLength = 1024, UseSystemPasswordChar = true, AccessibleName = "비밀번호" }, 118, 199, 338, 30);
+        status = Place(new Label { ForeColor = Color.Firebrick }, 24, 235, 432, 27);
+        Place(new Label { Text = "공용 PC에서는 수업 후 Chrome을 닫고 계정을 삭제해 주세요.", ForeColor = Theme.Muted }, 24, 270, 432, 46);
+
+        remove = Place(Theme.Button("계정 삭제", false), 24, 324, 110, 40);
+        remove.Visible = store.HasAccount;
         remove.Click += (_, _) =>
         {
             if (MessageBox.Show(this, "저장된 계정을 삭제할까요? 이미 열린 Chrome 창은 직접 닫아 주세요.",
                 Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question) != DialogResult.Yes) return;
             try { store.Delete(); }
-            catch { status.Text = "계정 삭제에 실패했습니다."; return; }
-            updated();
+            catch { status.ForeColor = Color.Firebrick; status.Text = "계정 삭제에 실패했습니다."; return; }
             Close();
         };
+        var close = Place(Theme.Button("닫기", false), 192, 324, 96, 40);
+        close.Click += (_, _) => Close();
+        submit = Place(Theme.Button(action), 298, 324, 158, 40);
+        submit.Click += (_, _) => Submit();
+        AcceptButton = submit;
+        CancelButton = close;
+        Shown += (_, _) => Raise();
         FormClosed += (_, _) => password.Clear();
+        id.TextChanged += (_, _) => UpdateHint();
+    }
+
+    internal void Present(bool signInNow, string? warning, bool change)
+    {
+        login = signInNow;
+        passwordChange = change;
+        bool failure = warning != null && !change;
+        string title = change ? "새 비밀번호 등록" :
+            failure ? (login ? "로그인하지 못했습니다" : "계정 저장 확인") :
+            savedId == null ? "강사 계정 등록" : "강사 계정 관리";
+        Heading.Text = title;
+        Text = $"데일리 리플렉션 · {title}";
+        Heading.ForeColor = failure ? Color.Firebrick : Theme.Navy;
+        hint.BackColor = failure ? Color.FromArgb(255, 240, 237) : Color.FromArgb(237, 244, 255);
+        hint.ForeColor = failure ? Color.FromArgb(148, 40, 31) : Theme.Navy;
+        hint.Text = warning ?? (login
+            ? "강사 계정으로 로그인하면 다음 회고부터 이 계정을 사용합니다."
+            : "데일리 리플렉션 강사 아이디와 비밀번호를 입력하세요. 같은 Windows 계정에서는 다시 입력할 필요가 없습니다.");
+        action = login ? (failure ? "다시 로그인" : "저장 후 로그인") : "저장";
+        submit.Text = action;
+        status.Text = "";
+        TopMost = !change;
+        UpdateHint();
+        Raise();
+    }
+
+    internal void RequestLogin()
+    {
+        if (login || passwordChange) Raise();
+        else Present(true, null, false);
+    }
+
+    internal void Raise()
+    {
+        if (!Visible) Show();
+        if (WindowState == FormWindowState.Minimized) WindowState = FormWindowState.Normal;
+        BringToFront();
+        Activate();
+        if (id.TextLength == 0) id.Focus();
+        else password.Focus();
+    }
+
+    internal void SetBusy(bool busy)
+    {
+        id.Enabled = password.Enabled = submit.Enabled = !busy;
+        remove.Enabled = !busy && store.HasAccount;
+        submit.Text = busy ? "로그인 중…" : action;
+        if (!busy && Visible) password.Focus();
+    }
+
+    private bool CanReuse => login && savedId != null && id.Text.Trim() == savedId;
+    private void UpdateHint()
+    {
+        status.ForeColor = Theme.Muted;
+        status.Text = CanReuse ? "비밀번호를 비우면 저장된 정보로 다시 시도합니다." : "";
+    }
+
+    private void Submit()
+    {
+        status.ForeColor = Color.Firebrick;
+        var name = id.Text.Trim();
+        var secret = password.Text;
+        bool replace = secret.Length > 0;
+        if (!replace && CanReuse)
+        {
+            try
+            {
+                var saved = store.Read();
+                if (saved?.Id == name) secret = saved.Password;
+            }
+            catch { status.Text = "저장한 정보를 읽을 수 없습니다. 비밀번호를 입력해 주세요."; return; }
+        }
+        if (name.Length == 0 || secret.Length == 0)
+        {
+            status.Text = "아이디와 비밀번호를 모두 입력해 주세요.";
+            return;
+        }
+        var account = new Account(name, secret);
+        if (login)
+        {
+            password.Clear();
+            status.Text = "";
+            signIn(account, replace);
+            return;
+        }
+        try { store.Save(account); }
+        catch { status.Text = "계정을 암호화해 저장하지 못했습니다."; return; }
+        Close();
     }
 }

@@ -68,7 +68,13 @@ internal sealed class Storage(string dir)
     {
         if (!HasAccount) return null;
         var raw = ProtectedData.Unprotect(File.ReadAllBytes(AccountPath), null, DataProtectionScope.CurrentUser);
-        try { return JsonSerializer.Deserialize<Account>(raw); }
+        try
+        {
+            var account = JsonSerializer.Deserialize<Account>(raw);
+            if (string.IsNullOrWhiteSpace(account?.Id) || string.IsNullOrEmpty(account.Password))
+                throw new InvalidDataException("저장된 계정 정보가 올바르지 않습니다.");
+            return account;
+        }
         finally { CryptographicOperations.ZeroMemory(raw); }
     }
 }

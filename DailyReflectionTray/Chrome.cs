@@ -51,10 +51,12 @@ internal static class Site
         finally { await response.DisposeAsync(); }
     }
 
-    internal static async Task<bool> Authenticate(IBrowserContext context, Account account, string origin)
+    // Authenticate before creating a visible Chrome window. Only this login's
+    // cookies are transferred to the new browser context, never to a file.
+    internal static async Task<(bool Change, string State)> Authenticate(IPlaywright driver, Account account, string origin)
     {
         if (origin != Production && !new Uri(origin).IsLoopback) throw new InvalidOperationException();
-        var api = context.APIRequest;
+        await using var api = await driver.APIRequest.NewContextAsync();
         var login = await Read(await api.PostAsync(origin + "/api/auth/login", new()
         {
             Headers = new Dictionary<string, string> { ["Origin"] = origin, ["Content-Type"] = "application/json" },
@@ -65,9 +67,9 @@ internal static class Site
         if (me.IsActive != true || login.IsActive == false) throw new LoginIssue("활성화된 계정인지 확인해 주세요.");
         if (login with { IsActive = true } != me) throw new LoginIssue("로그인 정보와 세션의 계정이 일치하지 않습니다.");
         if (me.Role != "INSTRUCTOR") throw new LoginIssue("강사 계정만 사용할 수 있습니다.");
-        if (me.MustChangePassword == true) return true;
-        if (string.IsNullOrWhiteSpace(me.CourseId)) throw new LoginIssue("담당 과정이 배정되지 않았습니다.");
-        return false;
+        bool change = me.MustChangePassword == true;
+        if (!change && string.IsNullOrWhiteSpace(me.CourseId)) throw new LoginIssue("담당 과정이 배정되지 않았습니다.");
+        return (change, await api.StorageStateAsync());
     }
 
     internal static async Task Navigate(IPage page, string origin, bool change)
@@ -125,12 +127,14 @@ internal sealed class Chrome : IDisposable
     private bool disposed;
     internal bool HasWindows => windows.Count > 0;
 
-    internal async Task Open(Account account, Action passwordRequired)
+    internal async Task<bool> Open(Account account)
     {
         var area = Displays.Chrome;
         try { driver ??= await Playwright.CreateAsync(); }
         catch { throw new LoginIssue("내장 브라우저 드라이버를 시작하지 못했습니다. 임시 폴더 권한과 여유 공간을 확인해 주세요."); }
-        if (disposed) { driver.Dispose(); return; }
+        if (disposed) { driver.Dispose(); throw new ObjectDisposedException(nameof(Chrome)); }
+        var (change, state) = await Site.Authenticate(driver, account, Site.Production);
+        ObjectDisposedException.ThrowIf(disposed, this);
         IBrowser browser;
         try
         {
@@ -147,14 +151,14 @@ internal sealed class Chrome : IDisposable
         browser.Disconnected += (_, _) => ui.Post(_ => windows.Remove(browser), null);
         try
         {
-            var context = await browser.NewContextAsync(new() { ViewportSize = ViewportSize.NoViewport });
+            var context = await browser.NewContextAsync(new() { ViewportSize = ViewportSize.NoViewport, StorageState = state });
             var page = await context.NewPageAsync();
             await Placement.Move(browser, area);
-            var change = await Site.Authenticate(context, account, Site.Production);
-            if (change) passwordRequired();
             await Site.Navigate(page, Site.Production, change);
             context.Page += (_, p) => Track(p);
             Track(page);
+            return change;
+
             void Track(IPage tab)
             {
                 tab.Close += (_, _) => ui.Post(async _ =>

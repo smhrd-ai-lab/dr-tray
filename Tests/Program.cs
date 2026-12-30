@@ -8,7 +8,7 @@ using NAudio.Wave;
 using System.Net;
 using System.Text.Json;
 
-internal static class Tests
+internal static partial class Tests
 {
     private static readonly string Root = AppContext.BaseDirectory;
     static void Assert(bool value, string label)
@@ -42,6 +42,7 @@ internal static class Tests
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         TestManualItem();
+        TestLoginFlow();
         const string command = "\"C:\\교실 앱\\DailyReflectionTray.exe\"";
         Assert(Storage.DesiredCommand(false, null, command) == command, "first launch starts with Windows");
         Assert(Storage.DesiredCommand(true, null, command) == null, "explicit disable persists");
@@ -124,7 +125,8 @@ internal static class Tests
         using var player = new Player();
         using var notice = new Notice(session,session.Start);
         using var preview = new PreviewDialog(lib,player);
-        using var account = new AccountDialog(storage, () => {});
+        using var account = new AccountDialog(storage, null, (_, _) => { });
+        account.Present(false, null, false);
         using var about = new AboutDialog();
         var assemblyVersion = typeof(AppInfo).Assembly.GetName().Version!;
         Assert(AppInfo.Version == $"v{assemblyVersion.ToString(3)}" && AppInfo.DisplayName.Length <= 63, "tray version");
@@ -268,20 +270,27 @@ internal static class Tests
         await app.StartAsync();
         origin = app.Urls.Single();
         using var pw = await Playwright.CreateAsync();
+        var demo = new Account("demo"," fake ");
+        scenario = "failed";
+        try { await Site.Authenticate(pw, demo, origin); throw new Exception("expected invalid password"); }
+        catch (LoginIssue ex) { Assert(ex.Message.Contains("비밀번호") && posts == 1, "error before Chrome"); }
+        scenario = "ok";
+        var auth = await Site.Authenticate(pw, demo, origin);
+        Assert(!auth.Change && posts == 2, "single corrected login before Chrome");
         await using var browser = await pw.Chromium.LaunchAsync(new() { Channel="chrome", Headless=false, ChromiumSandbox=true });
         Console.WriteLine($"Chrome {browser.Version}, screens {Screen.AllScreens.Length}");
-        await using var context = await browser.NewContextAsync(new(){ ViewportSize = ViewportSize.NoViewport });
+        await using var context = await browser.NewContextAsync(new(){ ViewportSize = ViewportSize.NoViewport, StorageState = auth.State });
         var page = await context.NewPageAsync();
         await Placement.Move(browser, Displays.Chrome);
         Console.WriteLine("PASS placement on " + Displays.Chrome);
-        var demo = new Account("demo"," fake ");
-        Assert(!await Site.Authenticate(context,demo,origin), "login");
         await Site.Navigate(page,origin,false);
         await using var other = await browser.NewContextAsync();
         Assert((await other.APIRequest.GetAsync(origin+"/api/auth/me")).Status == 401, "isolation");
         scenario = "change";
-        Assert(await Site.Authenticate(other,demo,origin), "password");
-        var page2 = await other.NewPageAsync();
+        var required = await Site.Authenticate(pw, demo, origin);
+        Assert(required.Change, "password");
+        await using var reset = await browser.NewContextAsync(new() { StorageState = required.State });
+        var page2 = await reset.NewPageAsync();
         await Site.Navigate(page2,origin,true);
         await page2.CloseAsync();
         Assert(!page.IsClosed && page.Url.EndsWith("/status"), "old window");
@@ -291,7 +300,7 @@ internal static class Tests
         {
             scenario = test;
             int before = posts;
-            try { await Site.Authenticate(other,demo,origin); throw new Exception(test); }
+            try { await Site.Authenticate(pw,demo,origin); throw new Exception(test); }
             catch(LoginIssue ex) { Assert(ex.Message.Contains(part) && posts == before + 1, test + " " + ex.Message); }
         }
         Console.WriteLine("PASS invalid role, unassigned, failed, inactive, 429, blocked redirect, mismatch, no retries");

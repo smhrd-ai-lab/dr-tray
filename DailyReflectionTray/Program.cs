@@ -44,29 +44,32 @@ internal sealed class Tray : ApplicationContext
     private readonly Library library = new(Path.Combine(Bundle.Root, "assets", "audio"));
     private readonly Chrome chrome = new();
     private readonly Player player = new();
-    private AccountDialog? account;
+    private readonly LoginFlow login;
     private PreviewDialog? preview;
     private AboutDialog? about;
     private readonly Alerts alerts;
     private string last = "";
-    private bool opening, closing, blocked;
-    private DateTime? scheduledOpenUntil;
-    private int accountVersion;
+    private bool closing;
 
     internal Tray()
     {
-        alerts = new Alerts(library, player.Start, player.StopAnnouncement, OpenForSession);
-        menu.Items.Add("지금 열기", null, (_, _) => _ = Open());
+        login = new LoginFlow(store, chrome.Open);
+        alerts = new Alerts(library, player.Start, player.StopAnnouncement, _ => login.Open());
+        menu.Items.Add("지금 열기", null, (_, _) => _ = login.Open());
         menu.Items.Add("테스트 작동", null, (_, _) =>
         {
-            if (opening)
+            if (login.Opening)
             {
                 Info("Chrome을 여는 중입니다. 완료 후 다시 시도해 주세요.");
                 return;
             }
             alerts.Test(Schedule.Now);
         });
-        menu.Items.Add("계정 관리…", null, (_, _) => Edit());
+        menu.Items.Add("계정 관리…", null, (_, _) =>
+        {
+            if (login.Opening) Info("로그인 중입니다. 잠시 후 다시 시도해 주세요.");
+            else login.Edit();
+        });
         menu.Items.Add("음성 미리 듣기…", null, (_, _) =>
         {
             if (preview is null || preview.IsDisposed) preview = new(library, player);
@@ -97,7 +100,7 @@ internal sealed class Tray : ApplicationContext
         });
         menu.Items.Add("프로그램 종료", null, (_, _) =>
         {
-            if ((chrome.HasWindows || opening) && MessageBox.Show(
+            if ((chrome.HasWindows || login.Opening) && MessageBox.Show(
                 "앱으로 연 Chrome 창이 닫힐 수 있습니다. 프로그램을 종료할까요?",
                 "데일리 리플렉션", MessageBoxButtons.YesNo) != DialogResult.Yes) return;
             closing = true;
@@ -110,7 +113,7 @@ internal sealed class Tray : ApplicationContext
         };
         try { startup.Checked = store.InitializeAutoStart(); }
         catch { Info("Windows 자동 실행을 설정하지 못했습니다. 트레이 메뉴에서 다시 시도해 주세요."); }
-        icon.DoubleClick += (_, _) => _ = Open();
+        icon.DoubleClick += (_, _) => _ = login.Open();
         try { last = store.Last; } catch { Info("이전 알림 기록을 읽지 못했습니다."); }
         timer.Tick += (_, _) => Check(Schedule.Now);
         timer.Start();
@@ -121,7 +124,7 @@ internal sealed class Tray : ApplicationContext
     {
         Application.Idle -= FirstRun;
         Check(Schedule.Now);
-        if (!store.HasAccount && alerts.Current is null) Edit();
+        login.Initialize();
     }
 
     private void Info(string message)
@@ -142,14 +145,6 @@ internal sealed class Tray : ApplicationContext
         });
     }
 
-    private void Edit()
-    {
-        if (account is null || account.IsDisposed)
-            account = new(store, () => { accountVersion++; blocked = false; });
-        account.Show();
-        account.Activate();
-    }
-
     private void Check(DateTime now)
     {
         alerts.Refresh(now);
@@ -159,44 +154,6 @@ internal sealed class Tray : ApplicationContext
         alerts.Start(session, now);
     }
 
-    private void OpenForSession(DateTime end)
-    {
-        if (opening) scheduledOpenUntil = end;
-        else _ = Open();
-    }
-
-    private async Task Open()
-    {
-        if (opening || closing) return;
-        if (blocked) { Edit(); return; }
-        Account? saved;
-        try { saved = store.Read(); }
-        catch { Info("계정 정보를 다시 등록해 주세요."); Edit(); return; }
-        if (saved == null) { Edit(); return; }
-        opening = true;
-        var version = accountVersion;
-        try
-        {
-            await chrome.Open(saved, () =>
-            {
-                if (version != accountVersion) return;
-                blocked = true;
-                try { store.Delete(); } catch { Info("기존 계정을 직접 삭제해 주세요."); }
-                Info("Chrome에서 비밀번호를 변경한 뒤 계정을 다시 등록해 주세요.");
-            });
-        }
-        catch (LoginIssue error) { Info(error.Message); }
-        catch (System.Text.Json.JsonException) { Info("사이트 응답의 형식을 확인할 수 없습니다."); }
-        catch { Info("Chrome 또는 사이트 연결을 확인한 뒤 ‘지금 열기’로 다시 시도해 주세요."); }
-        finally
-        {
-            opening = false;
-            var until = scheduledOpenUntil;
-            scheduledOpenUntil = null;
-            if (!closing && until is DateTime end && Schedule.Now < end) _ = Open();
-        }
-    }
-
     protected override void Dispose(bool disposing)
     {
         if (disposing)
@@ -204,6 +161,7 @@ internal sealed class Tray : ApplicationContext
             closing = true;
             timer.Dispose();
             alerts.Dispose();
+            login.Dispose();
             about?.Dispose();
             icon.Visible = false;
             icon.Dispose();
