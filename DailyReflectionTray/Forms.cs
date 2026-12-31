@@ -38,7 +38,14 @@ internal sealed class Notice : Form
     }
     internal DateTime Until => session.End;
 
-    internal Notice(Session session, DateTime now, bool isTest = false)
+    private Rectangle displayArea;
+    internal void PlaceOn(Rectangle area)
+    {
+        displayArea = area;
+        Bounds = Displays.Notice(area);
+    }
+
+    internal Notice(Session session, DateTime now, Rectangle area, bool isTest = false)
     {
         this.session = session;
         this.isTest = isTest;
@@ -59,8 +66,8 @@ internal sealed class Notice : Form
         dismiss.Click += (_, _) => Close();
         Controls.Add(dismiss);
         AcceptButton = CancelButton = dismiss;
-        Bounds = Displays.Notice(Displays.Primary);
-        Shown += (_, _) => { Bounds = Displays.Notice(Displays.Primary); Activate(); };
+        PlaceOn(area);
+        Shown += (_, _) => { PlaceOn(displayArea); Activate(); };
         FormClosed += (_, _) => logo?.Dispose();
     }
 
@@ -131,7 +138,7 @@ internal class Dialog : Form
 
 internal sealed class AboutDialog : Dialog
 {
-    internal AboutDialog() : base(AppInfo.Product, 352, 332)
+    internal AboutDialog() : base(AppInfo.Product, 384, 332)
     {
         Text = $"프로그램 정보 · {AppInfo.Version}";
         Place(new Label
@@ -151,8 +158,9 @@ internal sealed class AboutDialog : Dialog
         Row(183, "테스트 작동", "시작 알림과 Chrome 자동 로그인을 실행합니다.");
         Row(215, "계정 관리", "로그인할 강사 계정을 등록하거나 삭제합니다.");
         Row(247, "음성 미리 듣기", "차임벨과 안내 음성을 확인합니다.");
-        Place(new Label { Text = AppInfo.Copyright, ForeColor = Theme.Muted }, 24, 303, 306, 28);
-        var close = Place(Theme.Button("닫기"), 346, 292, 110, 40);
+        Row(279, "안내 화면 모니터", "안내창과 Chrome 현황의 위치를 바꿉니다.");
+        Place(new Label { Text = AppInfo.Copyright, ForeColor = Theme.Muted }, 24, 335, 306, 28);
+        var close = Place(Theme.Button("닫기"), 346, 324, 110, 40);
         close.Click += (_, _) => Close();
         AcceptButton = CancelButton = close;
     }

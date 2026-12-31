@@ -89,14 +89,20 @@ internal static class Placement
     [StructLayout(LayoutKind.Sequential)] private struct RECT { public int Left, Top, Right, Bottom; }
 
     // Resolve only the process belonging to this Playwright launch, even with other Chrome windows open.
-    internal static async Task Move(IBrowser browser, Rectangle target)
+    internal static async Task<Process> BrowserProcess(IBrowser browser)
     {
         var cdp = await browser.NewBrowserCDPSessionAsync();
-        var info = await cdp.SendAsync("SystemInfo.getProcessInfo");
-        await cdp.DetachAsync();
+        JsonElement? info;
+        try { info = await cdp.SendAsync("SystemInfo.getProcessInfo"); }
+        finally { await cdp.DetachAsync(); }
         int pid = info!.Value.GetProperty("processInfo").EnumerateArray()
             .First(p => p.GetProperty("type").GetString() == "browser").GetProperty("id").GetInt32();
-        using var process = Process.GetProcessById(pid);
+        return Process.GetProcessById(pid);
+    }
+
+    internal static async Task Move(IBrowser browser, Rectangle target)
+    {
+        using var process = await BrowserProcess(browser);
         for (int attempt = 0; attempt < 20; attempt++)
         {
             process.Refresh();
@@ -120,16 +126,49 @@ internal static class Placement
     }
 }
 
-internal sealed class Chrome : IDisposable
+internal sealed class Chrome(Func<Rectangle> target) : IDisposable
 {
     private IPlaywright? driver;
     private readonly HashSet<IBrowser> windows = [];
+    private readonly SemaphoreSlim positioning = new(1, 1);
     private bool disposed;
     internal bool HasWindows => windows.Count > 0;
 
+    internal Task PlaceNewWindow(IBrowser browser)
+    {
+        windows.Add(browser);
+        return Position(browser);
+    }
+
+    // A menu change can arrive while Playwright is opening a window. Resolve the latest
+    // destination inside the queue, so a slower earlier move cannot win the race.
+    private async Task Position(IBrowser browser)
+    {
+        await positioning.WaitAsync();
+        try
+        {
+            if (!disposed && windows.Contains(browser) && browser.IsConnected)
+                await Placement.Move(browser, target());
+        }
+        finally { positioning.Release(); }
+    }
+
+    internal async Task<bool> Reposition()
+    {
+        bool success = true;
+        foreach (var browser in windows.ToArray())
+        {
+            try { await Position(browser); }
+            catch (Exception)
+            {
+                if (!disposed && browser.IsConnected && windows.Contains(browser)) success = false;
+            }
+        }
+        return success;
+    }
+
     internal async Task<bool> Open(Account account)
     {
-        var area = Displays.Chrome;
         try { driver ??= await Playwright.CreateAsync(); }
         catch { throw new LoginIssue("내장 브라우저 드라이버를 시작하지 못했습니다. 임시 폴더 권한과 여유 공간을 확인해 주세요."); }
         if (disposed) { driver.Dispose(); throw new ObjectDisposedException(nameof(Chrome)); }
@@ -138,6 +177,7 @@ internal sealed class Chrome : IDisposable
         IBrowser browser;
         try
         {
+            var area = target();
             browser = await driver.Chromium.LaunchAsync(new()
             {
                 Channel = "chrome", Headless = false, ChromiumSandbox = true,
@@ -146,14 +186,13 @@ internal sealed class Chrome : IDisposable
         }
         catch { throw new LoginIssue("Google Chrome을 시작할 수 없습니다. 설치 상태를 확인해 주세요."); }
 
-        windows.Add(browser);
         var ui = SynchronizationContext.Current!;
         browser.Disconnected += (_, _) => ui.Post(_ => windows.Remove(browser), null);
         try
         {
             var context = await browser.NewContextAsync(new() { ViewportSize = ViewportSize.NoViewport, StorageState = state });
             var page = await context.NewPageAsync();
-            await Placement.Move(browser, area);
+            await PlaceNewWindow(browser);
             await Site.Navigate(page, Site.Production, change);
             context.Page += (_, p) => Track(p);
             Track(page);

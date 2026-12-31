@@ -34,17 +34,3 @@ internal static class Schedule
         return null;
     }
 }
-
-internal static class Displays
-{
-    internal static Rectangle Primary => Screen.PrimaryScreen!.WorkingArea;
-    internal static Rectangle Chrome => Target(Primary, Screen.AllScreens.Where(s => !s.Primary).Select(s => s.WorkingArea));
-    internal static Rectangle Target(Rectangle primary, IEnumerable<Rectangle> others) =>
-        others.OrderBy(r => r.Left).ThenBy(r => r.Top).FirstOrDefault(primary);
-
-    internal static Rectangle Notice(Rectangle area)
-    {
-        int w = area.Width * 80 / 100, h = area.Height * 72 / 100;
-        return new(area.X + (area.Width - w) / 2, area.Y + (area.Height - h) / 2, w, h);
-    }
-}

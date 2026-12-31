@@ -43,6 +43,7 @@ internal static partial class Tests
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
         TestTrayShutdown();
+        TestMonitorMenu();
         TestUpdates();
         TestManualItem();
         TestLoginFlow();
@@ -122,11 +123,10 @@ internal static partial class Tests
         dir.Delete();
         Console.WriteLine("PASS DPAPI save, read, replace, delete and schedule persistence");
         var primary = new Rectangle(0,0,1920,1040);
-        var left = new Rectangle(-1920,-100,1920,1080);
-        Assert(Displays.Target(primary, []) == primary && Displays.Target(primary,[left]) == left, "target");
         Assert(Displays.Notice(primary) == new Rectangle(192, 146, 1536, 748), "size");
+        var primaryArea = Screen.PrimaryScreen!.WorkingArea;
         using var player = new Player();
-        using var notice = new Notice(session,session.Start);
+        using var notice = new Notice(session, session.Start, primaryArea);
         using var preview = new PreviewDialog(lib,player);
         using var account = new AccountDialog(storage, null, (_, _) => { });
         account.Present(false, null, false);
@@ -143,7 +143,7 @@ internal static partial class Tests
             window.Show();
             if (window == notice)
             {
-                Assert(window.Bounds == Displays.Notice(Displays.Primary), "actual primary monitor");
+                Assert(window.Bounds == Displays.Notice(primaryArea), "actual primary monitor");
                 window.Bounds = new Rectangle(20,20,960,540);
             }
             using var bmp = new Bitmap(window.Width, window.Height);
@@ -151,7 +151,7 @@ internal static partial class Tests
             window.Close();
             bmp.Save(Path.Combine(Root, window.GetType().Name + ".png"));
         }
-        Console.WriteLine($"PASS primary display {Displays.Primary}, 4 dialog renders, {AppInfo.DisplayName}");
+        Console.WriteLine($"PASS primary display {primaryArea}, 4 dialog renders, {AppInfo.DisplayName}");
         TestAlerts(lib, session);
     }
 
@@ -176,6 +176,9 @@ internal static partial class Tests
     {
         var calls = new List<string>();
         var opens = new List<DateTime>();
+        var monitors = Displays.Connected();
+        var layout = Displays.Resolve(monitors, null);
+        var swapped = Displays.Resolve(monitors, new DisplayChoice(layout.Chrome.Device, null));
         using var alerts = new Alerts(library, clips =>
         {
             Assert(clips.Length == 2 && clips[0] == library.Chime &&
@@ -185,7 +188,7 @@ internal static partial class Tests
         {
             calls.Add("open");
             opens.Add(end);
-        });
+        }, () => layout.Notice.Area);
 
         var weekend = scheduled.Start.AddDays(-1).AddHours(5);
         Assert(Schedule.Due(weekend, "") is null, "no Sunday schedule");
@@ -194,6 +197,11 @@ internal static partial class Tests
         test.Opacity = 0;
         Assert(test.Visible && test.Text.Contains("테스트 작동") &&
             test.Until == weekend.AddMinutes(20) && opens.SequenceEqual([test.Until]), "immediate weekend test");
+        Assert(test.Bounds == Displays.Notice(layout.Notice.Area), "test on default screen");
+        layout = swapped;
+        test.PlaceOn(layout.Notice.Area);
+        Assert(test.Bounds == Displays.Notice(layout.Notice.Area) && test.Until == weekend.AddMinutes(20)
+            && calls.SequenceEqual(["play", "open"]), "move existing test without restarting");
         alerts.Test(weekend.AddSeconds(1));
         Assert(alerts.Current == test && calls.SequenceEqual(["play", "open"]), "prevent duplicate test");
         test.Bounds = new Rectangle(20, 20, 960, 540);
@@ -212,6 +220,8 @@ internal static partial class Tests
         alerts.Start(scheduled, scheduled.Start);
         var real = alerts.Current!;
         real.Opacity = 0;
+        Assert(real.Bounds == Displays.Notice(swapped.Notice.Area), "scheduled notice on selected monitor");
+        Console.WriteLine($"PASS live test relocation and scheduled notice on {swapped.Notice.Device}: {real.Bounds}");
         Assert(before.IsDisposed && !real.Text.Contains("테스트") && real.Until == scheduled.End &&
             calls.SequenceEqual(["play", "open", "stop", "play", "open"]), "scheduled start takes priority");
         alerts.Test(scheduled.Start.AddMinutes(1));
@@ -284,9 +294,26 @@ internal static partial class Tests
         Console.WriteLine($"Chrome {browser.Version}, screens {Screen.AllScreens.Length}");
         await using var context = await browser.NewContextAsync(new(){ ViewportSize = ViewportSize.NoViewport, StorageState = auth.State });
         var page = await context.NewPageAsync();
-        await Placement.Move(browser, Displays.Chrome);
-        Console.WriteLine("PASS placement on " + Displays.Chrome);
+        var monitors = Displays.Connected();
+        var initial = Displays.Resolve(monitors, null);
+        var layout = initial;
+        using var managed = new Chrome(() => layout.Chrome.Area);
+        await managed.PlaceNewWindow(browser);
         await Site.Navigate(page,origin,false);
+        using (var process = await Placement.BrowserProcess(browser))
+        {
+            await AssertChromeScreen(process, initial.Chrome);
+            string url = page.Url;
+            var navigations = 0;
+            page.FrameNavigated += (_, _) => navigations++;
+            foreach (var monitor in monitors.Where(m => !m.Primary).Append(initial.Notice))
+            {
+                layout = Displays.Resolve(monitors, new DisplayChoice(monitor.Device, null));
+                Assert(await managed.Reposition(), "move existing Chrome");
+                await AssertChromeScreen(process, layout.Chrome);
+                Assert(!page.IsClosed && page.Url == url && navigations == 0 && posts == 2, "no reload or extra login");
+            }
+        }
         await using var other = await browser.NewContextAsync();
         Assert((await other.APIRequest.GetAsync(origin+"/api/auth/me")).Status == 401, "isolation");
         scenario = "change";

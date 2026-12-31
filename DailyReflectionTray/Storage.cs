@@ -14,6 +14,7 @@ internal sealed class Storage(string dir)
 {
     private string AccountPath => Path.Combine(dir, "account.dat");
     private string LastPath => Path.Combine(dir, "last-start.txt");
+    private string DisplayPath => Path.Combine(dir, "displays.json");
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string Name = "DailyReflectionTray";
 
@@ -53,6 +54,9 @@ internal sealed class Storage(string dir)
     }
 
     internal string Last => File.Exists(LastPath) ? File.ReadAllText(LastPath) : "";
+    internal DisplayChoice? ReadDisplays() => File.Exists(DisplayPath)
+        ? JsonSerializer.Deserialize<DisplayChoice>(File.ReadAllBytes(DisplayPath)) : null;
+    internal void SaveDisplays(DisplayChoice choice) => Write(DisplayPath, JsonSerializer.SerializeToUtf8Bytes(choice));
     internal void Mark(Session session) => Write(LastPath, System.Text.Encoding.ASCII.GetBytes(session.Key));
     internal bool HasAccount => File.Exists(AccountPath);
     internal void Delete() { File.Delete(AccountPath); File.Delete(AccountPath + ".tmp"); }

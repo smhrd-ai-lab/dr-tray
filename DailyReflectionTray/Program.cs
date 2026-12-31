@@ -62,11 +62,14 @@ internal sealed class Tray : ApplicationContext
     private readonly NotifyIcon icon;
     private readonly ContextMenuStrip menu = new();
     private readonly ToolStripMenuItem startup = new("Windows 시작 시 실행");
+    private readonly ToolStripMenuItem monitorMenu = new("안내 화면 모니터");
+    private readonly DisplaySelector displays;
+    private DisplayPair layout;
     internal ToolStripItem ExitItem { get; }
     private readonly Storage store = new(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DailyReflectionTray"));
     private readonly System.Windows.Forms.Timer timer = new() { Interval = 1000 };
     private readonly Library library = new(Path.Combine(Bundle.Root, "assets", "audio"));
-    private readonly Chrome chrome = new();
+    private readonly Chrome chrome;
     private readonly Player player = new();
     private readonly LoginFlow login;
     private readonly TrayUpdates updates;
@@ -83,8 +86,11 @@ internal sealed class Tray : ApplicationContext
     {
         this.started = started;
         this.restored = restored;
+        displays = new DisplaySelector(store, Displays.Connected, Info);
+        chrome = new Chrome(() => displays.Current.Chrome.Area);
         login = new LoginFlow(store, chrome.Open);
-        alerts = new Alerts(library, player.Start, player.StopAnnouncement, _ => login.Open());
+        alerts = new Alerts(library, player.Start, player.StopAnnouncement, _ => login.Open(),
+            () => displays.Current.Notice.Area);
         updates = new TrayUpdates(CanRestart, Quit, Info);
         menu.Items.Add("지금 열기", null, (_, _) => _ = login.Open());
         menu.Items.Add("테스트 작동", null, (_, _) =>
@@ -108,6 +114,8 @@ internal sealed class Tray : ApplicationContext
             preview.Activate();
         });
         menu.Items.Add(new ToolStripSeparator());
+        menu.Items.Add(monitorMenu);
+        menu.Opening += (_, _) => displays.Populate(monitorMenu, () => RefreshDisplays(force: true));
         menu.Items.Add("다음 알림 확인", null, (_, _) =>
         {
             var next = Schedule.Next(Schedule.Now);
@@ -146,17 +154,31 @@ internal sealed class Tray : ApplicationContext
     internal void Start()
     {
         icon.Visible = true;
+        displays.Load();
+        layout = displays.Current;
         try { startup.Checked = store.InitializeAutoStart(); }
         catch { Info("Windows 자동 실행을 설정하지 못했습니다. 트레이 메뉴에서 다시 시도해 주세요."); }
         icon.DoubleClick += (_, _) => _ = login.Open();
         try { last = store.Last; } catch { Info("이전 알림 기록을 읽지 못했습니다."); }
         timer.Tick += (_, _) =>
         {
+            if (alerts.Current != null || chrome.HasWindows) RefreshDisplays();
             Check(Schedule.Now);
             if (!closing) updates.Tick();
         };
         timer.Start();
         Application.Idle += FirstRun;
+    }
+
+    private async void RefreshDisplays(bool force = false)
+    {
+        if (closing) return;
+        var next = displays.Current;
+        if (!force && next == layout) return;
+        layout = next;
+        alerts.Current?.PlaceOn(next.Notice.Area);
+        if (!await chrome.Reposition())
+            Info("열려 있는 Chrome 현황 창을 옮기지 못했습니다. 모니터 연결을 확인해 주세요.");
     }
 
     private void FirstRun(object? sender, EventArgs e)

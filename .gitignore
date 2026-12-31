@@ -18,6 +18,7 @@ TestResults/
 # Local application state and credentials
 account.dat*
 last-start.txt*
+displays.json*
 startup-initialized*
 .env
 .env.*
